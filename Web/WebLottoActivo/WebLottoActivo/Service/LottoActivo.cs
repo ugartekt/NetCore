@@ -1024,13 +1024,123 @@ namespace WebLottoActivo.Service
                     PorHoraDestino = destino.Values.OrderBy(h => ParseTimeSafe(h.Hora)).ToList(),
                     PorHoraOrigen = origen.Values.OrderBy(h => ParseTimeSafe(h.Hora)).ToList(),
                     HorasSorteo = all.Select(r => r.hora).Distinct().OrderBy(ParseTimeSafe).ToList(),
-                    Patrones = patrones
+                    Patrones = patrones,
+                    Pronostico = CalcularPronostico(all.Where(r => r.fecha.CompareTo(fechaStr) <= 0)
+                                                       .OrderBy(r => r.fecha).ThenBy(r => ParseTimeSafe(r.hora))
+                                                       .Select(r => (r.fecha, r.hora, r.lottoActivoAnimalId)).ToList(),
+                                                    animalPorId)
                 };
             }
             catch
             {
                 return new RepeticionViewModel();
             }
+        }
+
+        // Pronóstico para los próximos 11 sorteos (lo que dura una jugada), mirando los 84 sorteos anteriores (7 días).
+        // Cada estrategia se prueba en todo el histórico: % de veces que al menos 1 de sus 3 animalitos salió.
+        private static RepeticionPronostico CalcularPronostico(List<(string Fecha, string Hora, int AnimalId)> sorteos,
+                                                               Dictionary<int, LottoActivoAnimal> animalPorId)
+        {
+            const int N = 11, Semana = 84, Dia = 12;
+            var pronostico = new RepeticionPronostico
+            {
+                Sorteos = N,
+                TasaAzar = 1 - Math.Pow((animalPorId.Count - 3.0) / animalPorId.Count, N)
+            };
+            if (sorteos.Count < Semana + Dia) return pronostico;
+
+            var seq = sorteos.Select(s => s.AnimalId).ToList();
+            var ids = animalPorId.Keys.OrderBy(id => id).ToList();
+
+            // Sorteos transcurridos desde la última salida de cada animalito antes de la posición i
+            Dictionary<int, int> UltimaSalida(int i)
+            {
+                var ls = ids.ToDictionary(id => id, _ => int.MaxValue);
+                int pendientes = ids.Count;
+                for (int k = 1; k <= i && pendientes > 0; k++)
+                {
+                    if (ls.TryGetValue(seq[i - k], out var v) && v == int.MaxValue) { ls[seq[i - k]] = k; pendientes--; }
+                }
+                return ls;
+            }
+
+            var estrategias = new (string Nombre, string Descripcion, Func<int, List<(int Id, string Motivo)>> Elegir)[]
+            {
+                ("Zona media", "Salieron 2 veces en los últimos 84 sorteos y no en los últimos 12", i =>
+                {
+                    var cnt = seq.Skip(i - Semana).Take(Semana).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+                    var ult12 = seq.Skip(i - Dia).Take(Dia).ToHashSet();
+                    var ls = UltimaSalida(i);
+                    return ids.OrderBy(a => Math.Abs(cnt.GetValueOrDefault(a) - 2)).ThenBy(a => ult12.Contains(a)).ThenByDescending(a => ls[a]).ThenBy(a => a)
+                              .Take(3).Select(a => (a, $"{cnt.GetValueOrDefault(a)} en 7 días")).ToList();
+                }),
+                ("Repetición con desfase", "Salieron hace 13 a 24 sorteos (el día anterior a ayer) y son frecuentes en la semana", i =>
+                {
+                    var cnt = seq.Skip(i - Semana).Take(Semana).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+                    var d2 = seq.Skip(i - 2 * Dia).Take(Dia).ToList();
+                    var ls = UltimaSalida(i);
+                    return ids.OrderByDescending(a => d2.Count(x => x == a) * 10 + cnt.GetValueOrDefault(a)).ThenBy(a => ls[a]).ThenBy(a => a)
+                              .Take(3).Select(a =>
+                              {
+                                  int hace = Enumerable.Range(Dia + 1, Dia).FirstOrDefault(k => seq[i - k] == a);
+                                  return (a, hace > 0 ? $"hace {hace} sorteos" : $"{cnt.GetValueOrDefault(a)} en 7 días");
+                              }).ToList();
+                }),
+                ("Más frecuentes", "Los que más salieron en los últimos 84 sorteos", i =>
+                {
+                    var cnt = seq.Skip(i - Semana).Take(Semana).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+                    var ls = UltimaSalida(i);
+                    return ids.OrderByDescending(a => cnt.GetValueOrDefault(a)).ThenBy(a => ls[a]).ThenBy(a => a)
+                              .Take(3).Select(a => (a, $"{cnt.GetValueOrDefault(a)} en 7 días")).ToList();
+                })
+            };
+
+            RepeticionCandidato Candidato(int id, string motivo, int? desde = null)
+            {
+                var animal = animalPorId.GetValueOrDefault(id);
+                var c = new RepeticionCandidato { AnimalId = id, Nombre = animal?.nombre, ImageB64 = animal?.image, HorasOrigen = motivo };
+                if (desde.HasValue)
+                {
+                    var salida = Enumerable.Range(desde.Value, Math.Min(N, seq.Count - desde.Value)).FirstOrDefault(k => seq[k] == id, -1);
+                    c.YaSalio = salida >= 0;
+                    c.HoraHoy = salida >= 0 ? $"{sorteos[salida].Fecha.Substring(5)} {sorteos[salida].Hora}" : null;
+                }
+                return c;
+            }
+
+            int fin = seq.Count;
+            int inicioPrueba = Semana + Dia;
+            foreach (var e in estrategias)
+            {
+                // Prueba sobre todo el histórico con ventana de N sorteos completos
+                int pruebas = 0, aciertos = 0, pruebasSemana = 0, aciertosSemana = 0;
+                for (int i = inicioPrueba; i + N <= fin; i++)
+                {
+                    var siguientes = seq.Skip(i).Take(N).ToHashSet();
+                    bool acierto = e.Elegir(i).Any(x => siguientes.Contains(x.Id));
+                    pruebas++; if (acierto) aciertos++;
+                    if (i >= fin - N - Semana) { pruebasSemana++; if (acierto) aciertosSemana++; }
+                }
+
+                int anterior = fin - N;
+                pronostico.Listas.Add(new RepeticionPronosticoLista
+                {
+                    Nombre = e.Nombre,
+                    Descripcion = e.Descripcion,
+                    Animalitos = e.Elegir(fin).Select(x => Candidato(x.Id, x.Motivo)).ToList(),
+                    TasaHistorica = pruebas == 0 ? 0 : (double)aciertos / pruebas,
+                    TasaSemana = pruebasSemana == 0 ? 0 : (double)aciertosSemana / pruebasSemana,
+                    AnteriorDesde = $"{sorteos[anterior - 1].Fecha} {sorteos[anterior - 1].Hora}",
+                    Anterior = e.Elegir(anterior).Select(x => Candidato(x.Id, x.Motivo, anterior)).ToList()
+                });
+            }
+
+            var ultima = UltimaSalida(fin);
+            pronostico.Evitar = ids.OrderByDescending(a => ultima[a]).ThenBy(a => a).Take(3)
+                                   .Select(a => Candidato(a, ultima[a] == int.MaxValue ? "nunca" : $"{ultima[a]} sorteos sin salir")).ToList();
+            pronostico.Desde = $"{sorteos[fin - 1].Fecha} {sorteos[fin - 1].Hora}";
+            return pronostico;
         }
 
         // Todas las veces que salió el patrón antes de la fecha consultada, de la más reciente a la más antigua

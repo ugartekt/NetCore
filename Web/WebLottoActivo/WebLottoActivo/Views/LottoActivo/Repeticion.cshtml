@@ -27,7 +27,7 @@
             <div class="col-6 col-md-2">
                 <label for="desfase" class="form-label fw-bold">Comparar con:</label>
                 <select name="desfase" id="desfase" class="form-select">
-                    @for (int i = 1; i <= 3; i++)
+                    @for (int i = 1; i <= 5; i++)
                     {
                         <option value="@i" selected="@(i == Model.Desfase)">Hace @i día@(i > 1 ? "s" : "")</option>
                     }
@@ -117,6 +117,85 @@
                         }
                     </div>
                 }
+            }
+        </div>
+    </div>
+
+    <!-- Pronóstico próximos sorteos -->
+    <div class="card mb-4">
+        <div class="card-header fw-bold">
+            Pronóstico próximos @Model.Pronostico.Sorteos sorteos
+            <small class="text-muted fw-normal">(desde el sorteo @Model.Pronostico.Desde)</small>
+        </div>
+        <div class="card-body">
+            @if (!Model.Pronostico.Listas.Any())
+            {
+                <span class="text-muted">No hay suficientes sorteos para calcular el pronóstico.</span>
+            }
+            else
+            {
+                <div class="row g-3">
+                    @foreach (var l in Model.Pronostico.Listas)
+                    {
+                        <div class="col-12 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="fw-bold">@l.Nombre</div>
+                                <div class="small text-muted mb-2">@l.Descripcion</div>
+                                <div class="d-flex flex-wrap gap-2 justify-content-center mb-2">
+                                    @foreach (var a in l.Animalitos)
+                                    {
+                                        <div class="text-center candidato">
+                                            <img src="data:image/png;base64,@a.ImageB64" class="rounded" title="@a.Nombre" />
+                                            <small class="d-block fw-bold">@a.Nombre</small>
+                                            <small class="d-block text-muted">@a.HorasOrigen</small>
+                                        </div>
+                                    }
+                                </div>
+                                <div class="small">
+                                    ≥1 acierto: <b class="@(l.TasaHistorica > Model.Pronostico.TasaAzar ? "text-success" : "text-danger")">@l.TasaHistorica.ToString("P1")</b> histórico
+                                    · <b>@l.TasaSemana.ToString("P1")</b> últimos 7 días
+                                </div>
+                                <hr class="my-2" />
+                                <div class="small text-muted">
+                                    Lista anterior (desde @l.AnteriorDesde): <b class="@(l.AnteriorAciertos > 0 ? "text-success" : "text-danger")">@l.AnteriorAciertos de @l.Anterior.Count</b>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2 justify-content-center">
+                                    @foreach (var a in l.Anterior)
+                                    {
+                                        <div class="text-center candidato">
+                                            <img src="data:image/png;base64,@a.ImageB64" class="rounded @(a.YaSalio ? "" : "opacity-50")" title="@a.Nombre" />
+                                            <small class="d-block fw-bold">@a.Nombre</small>
+                                            @if (a.YaSalio)
+                                            {
+                                                <span class="badge bg-success">@a.HoraHoy</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mt-3">
+                    <span class="fw-bold small text-danger"><i class="bi bi-x-circle"></i> Evitar (más atrasados):</span>
+                    <div class="d-flex flex-wrap gap-2 mt-1">
+                        @foreach (var a in Model.Pronostico.Evitar)
+                        {
+                            <div class="text-center candidato">
+                                <img src="data:image/png;base64,@a.ImageB64" class="rounded opacity-50" title="@a.Nombre" />
+                                <small class="d-block fw-bold">@a.Nombre</small>
+                                <small class="d-block text-muted">@a.HorasOrigen</small>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <p class="small text-muted mt-2 mb-0">
+                    Cada lista usa los 84 sorteos anteriores (7 días) y vale para los @Model.Pronostico.Sorteos sorteos siguientes.
+                    El % es cuántas veces, en todo el histórico, salió al menos 1 de los 3 animalitos en esos @Model.Pronostico.Sorteos sorteos.
+                    Referencia al azar: <b>@Model.Pronostico.TasaAzar.ToString("P1")</b>. Verde = supera al azar.
+                </p>
             }
         </div>
     </div>

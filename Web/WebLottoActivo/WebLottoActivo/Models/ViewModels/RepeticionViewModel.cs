@@ -23,6 +23,36 @@ namespace WebLottoActivo.Models.ViewModels
 
         public List<string> HorasSorteo { get; set; } = new List<string>();
         public List<RepeticionPatron> Patrones { get; set; } = new List<RepeticionPatron>();
+
+        public RepeticionPronostico Pronostico { get; set; } = new RepeticionPronostico();
+    }
+
+    // Listas de 3 animalitos para los próximos N sorteos (una jugada vale por 11 sorteos seguidos)
+    public class RepeticionPronostico
+    {
+        public int Sorteos { get; set; }
+        // Último sorteo usado para el pronóstico ("yyyy-MM-dd hh:mmtt")
+        public string Desde { get; set; }
+        // % de veces que 3 animalitos al azar aciertan al menos uno en N sorteos
+        public double TasaAzar { get; set; }
+        public List<RepeticionPronosticoLista> Listas { get; set; } = new List<RepeticionPronosticoLista>();
+        // Los más atrasados: históricamente salen menos que el azar
+        public List<RepeticionCandidato> Evitar { get; set; } = new List<RepeticionCandidato>();
+    }
+
+    public class RepeticionPronosticoLista
+    {
+        public string Nombre { get; set; }
+        public string Descripcion { get; set; }
+        // HorasOrigen = motivo (ej. "4 en 7 días")
+        public List<RepeticionCandidato> Animalitos { get; set; } = new List<RepeticionCandidato>();
+        // % de pronósticos con al menos un acierto en los N sorteos siguientes
+        public double TasaHistorica { get; set; }
+        public double TasaSemana { get; set; }
+        // Lista que se hizo N sorteos antes y cómo le fue (YaSalio / HoraHoy = cuándo salió)
+        public string AnteriorDesde { get; set; }
+        public List<RepeticionCandidato> Anterior { get; set; } = new List<RepeticionCandidato>();
+        public int AnteriorAciertos => Anterior.Count(a => a.YaSalio);
     }
 
     public class RepeticionPatron
