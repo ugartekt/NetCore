@@ -121,6 +121,102 @@
         </div>
     </div>
 
+    <!-- Ritmo por animalito -->
+    <div class="card mb-4" id="ritmo">
+        <div class="card-header fw-bold d-flex flex-wrap align-items-center gap-2">
+            <span class="me-auto">Ritmo por animalito <small class="text-muted fw-normal">(salieron el @Model.Ritmo.FechaOrigen)</small></span>
+            <select name="ritmo" form="formRepeticion" class="form-select form-select-sm w-auto" onchange="this.form.action = this.form.action.split('#')[0] + '#ritmo'; this.form.submit()" title="Vuelve a salir">
+                @for (int i = 1; i <= 5; i++)
+                {
+                    <option value="@i" selected="@(i == Model.Ritmo.Dias)">Vuelve a @i día@(i > 1 ? "s" : "")</option>
+                }
+            </select>
+            <select name="ventanaRitmo" form="formRepeticion" class="form-select form-select-sm w-auto" onchange="this.form.action = this.form.action.split('#')[0] + '#ritmo'; this.form.submit()" title="Días analizados">
+                @foreach (var d in new[] { 7, 10 })
+                {
+                    <option value="@d" selected="@(d == Model.Ritmo.Ventana)">Últimos @d días</option>
+                }
+            </select>
+        </div>
+        <div class="card-body">
+            @if (!Model.Ritmo.Filas.Any())
+            {
+                <span class="text-muted">No hay resultados para el @Model.Ritmo.FechaOrigen.</span>
+            }
+            else
+            {
+                var r = Model.Ritmo;
+                <div class="border rounded p-2 mb-3">
+                    <div class="fw-bold mb-2">Jugada sugerida (los 3 que más volvieron a los @r.Dias día@(r.Dias > 1 ? "s" : ""))</div>
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        @foreach (var f in r.Jugada)
+                        {
+                            <div class="text-center candidato">
+                                <img src="data:image/png;base64,@f.Animal.ImageB64" class="rounded @(f.Animal.YaSalio ? "opacity-50" : "")" title="@f.Animal.Nombre" />
+                                <small class="d-block fw-bold">@f.Animal.Nombre</small>
+                                <small class="d-block text-muted">@f.Veces de @f.Oportunidades · @f.Mes mes</small>
+                                @if (f.Animal.YaSalio)
+                                {
+                                    <span class="badge bg-success">Hoy @f.Animal.HoraHoy</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                    <div class="small">
+                        Prueba en @r.Pruebas días (@r.Sorteos sorteos desde las 8AM):
+                        salieron los 3 <b class="@(r.TasaTres > r.AzarTres ? "text-success" : "text-danger")">@r.TasaTres.ToString("P1")</b> (azar @r.AzarTres.ToString("P1"))
+                        · 2 o más <b class="@(r.TasaDos > r.AzarDos ? "text-success" : "text-danger")">@r.TasaDos.ToString("P1")</b> (azar @r.AzarDos.ToString("P1"))
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle mb-0 ritmo">
+                        <thead class="table-info">
+                            <tr>
+                                <th>Animalito</th>
+                                @foreach (var d in r.DiasGrilla)
+                                {
+                                    <th class="text-center @(d == r.FechaOrigen ? "table-warning" : "")" title="@d">@d.Substring(8)</th>
+                                }
+                                <th class="text-center" title="Veces que volvió a salir @r.Dias día(s) después / veces que salió">Volvió</th>
+                                <th class="text-center" title="Veces que salió este mes antes del @Model.Fecha">Mes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (int i = 0; i < r.Filas.Count; i++)
+                            {
+                                var f = r.Filas[i];
+                                <tr class="@(i < 3 ? "table-success" : "")">
+                                    <td class="text-nowrap">
+                                        <img src="data:image/png;base64,@f.Animal.ImageB64" class="rounded" title="@f.Animal.Nombre" />
+                                        <small class="fw-bold">@f.Animal.Nombre</small>
+                                    </td>
+                                    @for (int k = 0; k < r.DiasGrilla.Count; k++)
+                                    {
+                                        var horas = f.Apariciones[k];
+                                        <td class="text-center" title="@(horas ?? "")">
+                                            @if (horas != null)
+                                            {
+                                                <i class="bi bi-circle-fill @(k == r.DiasGrilla.Count - 1 ? "text-success" : "text-primary")"></i>
+                                            }
+                                        </td>
+                                    }
+                                    <td class="text-center text-nowrap"><b>@f.Veces</b>/@f.Oportunidades <small class="text-muted">@f.Porcentaje.ToString("P0")</small></td>
+                                    <td class="text-center">@f.Mes</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="small text-muted mt-2 mb-0">
+                    Candidatos = los que salieron el @r.FechaOrigen (columna amarilla). "Volvió" = en los últimos @r.Ventana días, cuántas veces salió
+                    otra vez @r.Dias día(s) después de salir. La última columna es el @Model.Fecha (verde = ya salió). Pasa el mouse por un punto para ver la hora.
+                    Orden: más veces que volvió, luego su %, luego lo que salió en el mes.
+                </p>
+            }
+        </div>
+    </div>
+
     <!-- Pronóstico próximos sorteos -->
     <div class="card mb-4">
         <div class="card-header fw-bold">
@@ -213,6 +309,8 @@
                 <input type="hidden" name="date" value="@Model.Fecha" />
                 <input type="hidden" name="desfase" value="@Model.Desfase" />
                 <input type="hidden" name="ventana" value="@Model.Ventana" />
+                <input type="hidden" name="ritmo" value="@Model.Ritmo.Dias" />
+                <input type="hidden" name="ventanaRitmo" value="@Model.Ritmo.Ventana" />
                 <div class="row g-2 align-items-end">
                     <div class="col-12 col-md-2">
                         <label for="codigo" class="form-label fw-bold small mb-1">Código</label>
@@ -300,6 +398,8 @@
                                             <input type="hidden" name="date" value="@Model.Fecha" />
                                             <input type="hidden" name="desfase" value="@Model.Desfase" />
                                             <input type="hidden" name="ventana" value="@Model.Ventana" />
+                                            <input type="hidden" name="ritmo" value="@Model.Ritmo.Dias" />
+                                            <input type="hidden" name="ventanaRitmo" value="@Model.Ritmo.Ventana" />
                                             <button type="submit" class="btn btn-outline-danger btn-sm" title="Eliminar"><i class="bi bi-trash"></i></button>
                                         </form>
                                     </td>
@@ -357,6 +457,8 @@
     .candidato { width: 72px; }
     .candidato img { max-width: 40px; max-height: 40px; }
     .candidato small { font-size: 0.7rem; }
+    .ritmo img { max-width: 28px; max-height: 28px; }
+    .ritmo td, .ritmo th { font-size: 0.8rem; }
 </style>
 
 @section Scripts {

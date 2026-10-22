@@ -25,6 +25,44 @@ namespace WebLottoActivo.Models.ViewModels
         public List<RepeticionPatron> Patrones { get; set; } = new List<RepeticionPatron>();
 
         public RepeticionPronostico Pronostico { get; set; } = new RepeticionPronostico();
+
+        public RepeticionRitmo Ritmo { get; set; } = new RepeticionRitmo();
+    }
+
+    // Ritmo por animalito: cuántas veces, en los últimos "Ventana" días, volvió a salir "Dias" días después de salir
+    public class RepeticionRitmo
+    {
+        public int Dias { get; set; }
+        public int Ventana { get; set; }
+        // Día del que salen los candidatos (fecha consultada - Dias)
+        public string FechaOrigen { get; set; }
+        // Días que se muestran en la grilla de apariciones (ventana + fecha consultada)
+        public List<string> DiasGrilla { get; set; } = new List<string>();
+        public List<RepeticionRitmoFila> Filas { get; set; } = new List<RepeticionRitmoFila>();
+        public List<RepeticionRitmoFila> Jugada => Filas.Take(3).ToList();
+
+        // Prueba histórica de la jugada (los 3 primeros) en los 11 sorteos desde el inicio de cada día
+        public int Sorteos { get; set; }
+        public int Pruebas { get; set; }
+        public double TasaTres { get; set; }
+        public double TasaDos { get; set; }
+        // Lo mismo con 3 animalitos al azar
+        public double AzarTres { get; set; }
+        public double AzarDos { get; set; }
+    }
+
+    public class RepeticionRitmoFila
+    {
+        // HorasOrigen = horas en el día origen; YaSalio / HoraHoy = si salió en la fecha consultada
+        public RepeticionCandidato Animal { get; set; }
+        // Horas en que salió cada día de la grilla (null = no salió)
+        public List<string> Apariciones { get; set; } = new List<string>();
+        // Veces que volvió a salir "Dias" días después / veces que pudo hacerlo
+        public int Veces { get; set; }
+        public int Oportunidades { get; set; }
+        public double Porcentaje => Oportunidades == 0 ? 0 : (double)Veces / Oportunidades;
+        // Veces que salió en el mes de la fecha consultada (antes de ese día)
+        public int Mes { get; set; }
     }
 
     // Listas de 3 animalitos para los próximos N sorteos (una jugada vale por 11 sorteos seguidos)

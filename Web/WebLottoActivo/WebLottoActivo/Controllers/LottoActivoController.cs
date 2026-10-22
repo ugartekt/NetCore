@@ -241,9 +241,9 @@ namespace WebLottoActivo.Controllers
             return PartialView("_ProximaRondaModal", model);
         }
 
-        public async Task<IActionResult> Repeticion(string date, int desfase = 2, int ventana = 30)
+        public async Task<IActionResult> Repeticion(string date, int desfase = 2, int ventana = 30, int ritmo = 2, int ventanaRitmo = 10)
         {
-            var model = await _lottoActivo.GetRepeticionAsync(date, desfase, ventana);
+            var model = await _lottoActivo.GetRepeticionAsync(date, desfase, ventana, ritmo, ventanaRitmo);
             return View(model);
         }
 
@@ -256,19 +256,19 @@ namespace WebLottoActivo.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> CrearPatron(string codigo, List<string> horas, string date, int desfase = 2, int ventana = 30)
+        public async Task<IActionResult> CrearPatron(string codigo, List<string> horas, string date, int desfase = 2, int ventana = 30, int ritmo = 2, int ventanaRitmo = 10)
         {
             var error = await _lottoActivo.CrearPatronAsync(codigo, horas);
             if (error != null) TempData["PatronError"] = error;
-            return RedirectToAction(nameof(Repeticion), new { date, desfase, ventana });
+            return RedirectToAction(nameof(Repeticion), new { date, desfase, ventana, ritmo, ventanaRitmo });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> EliminarPatron(int id, string date, int desfase = 2, int ventana = 30)
+        public async Task<IActionResult> EliminarPatron(int id, string date, int desfase = 2, int ventana = 30, int ritmo = 2, int ventanaRitmo = 10)
         {
             await _lottoActivo.EliminarPatronAsync(id);
-            return RedirectToAction(nameof(Repeticion), new { date, desfase, ventana });
+            return RedirectToAction(nameof(Repeticion), new { date, desfase, ventana, ritmo, ventanaRitmo });
         }
 
         public async Task<IActionResult> Prediccion(int dias = 3)

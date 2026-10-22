@@ -869,12 +869,14 @@ namespace WebLottoActivo.Service
             }
         }
 
-        public async Task<RepeticionViewModel> GetRepeticionAsync(string date, int desfase = 2, int ventana = 30)
+        public async Task<RepeticionViewModel> GetRepeticionAsync(string date, int desfase = 2, int ventana = 30, int ritmo = 2, int ventanaRitmo = 10)
         {
             try
             {
                 if (desfase <= 0) desfase = 2;
                 if (!new[] { 7, 15, 30, 45, 60 }.Contains(ventana)) ventana = 30;
+                if (ritmo < 1 || ritmo > 5) ritmo = 2;
+                if (ventanaRitmo != 7 && ventanaRitmo != 10) ventanaRitmo = 10;
                 if (!DateTime.TryParse(date, out var fecha)) fecha = DateTime.Today;
                 string fechaStr = fecha.ToString("yyyy-MM-dd");
                 string origenStr = fecha.AddDays(-desfase).ToString("yyyy-MM-dd");
@@ -1011,6 +1013,9 @@ namespace WebLottoActivo.Service
                     });
                 }
 
+                var ordenados = all.OrderBy(r => r.fecha).ThenBy(r => ParseTimeSafe(r.hora))
+                                   .Select(r => (r.fecha, r.hora, r.lottoActivoAnimalId)).ToList();
+
                 return new RepeticionViewModel
                 {
                     Fecha = fechaStr,
@@ -1025,10 +1030,8 @@ namespace WebLottoActivo.Service
                     PorHoraOrigen = origen.Values.OrderBy(h => ParseTimeSafe(h.Hora)).ToList(),
                     HorasSorteo = all.Select(r => r.hora).Distinct().OrderBy(ParseTimeSafe).ToList(),
                     Patrones = patrones,
-                    Pronostico = CalcularPronostico(all.Where(r => r.fecha.CompareTo(fechaStr) <= 0)
-                                                       .OrderBy(r => r.fecha).ThenBy(r => ParseTimeSafe(r.hora))
-                                                       .Select(r => (r.fecha, r.hora, r.lottoActivoAnimalId)).ToList(),
-                                                    animalPorId)
+                    Pronostico = CalcularPronostico(ordenados.Where(r => r.fecha.CompareTo(fechaStr) <= 0).ToList(), animalPorId),
+                    Ritmo = CalcularRitmo(porDia, ordenados, animalPorId, fecha, ritmo, ventanaRitmo)
                 };
             }
             catch
@@ -1141,6 +1144,119 @@ namespace WebLottoActivo.Service
                                    .Select(a => Candidato(a, ultima[a] == int.MaxValue ? "nunca" : $"{ultima[a]} sorteos sin salir")).ToList();
             pronostico.Desde = $"{sorteos[fin - 1].Fecha} {sorteos[fin - 1].Hora}";
             return pronostico;
+        }
+
+        // Ritmo por animalito: en los últimos "ventana" días, cuántas veces volvió a salir "dias" días después de salir.
+        // Candidatos = los que salieron hace "dias" días, ordenados por esas repeticiones, su % y lo que salieron en el mes.
+        // La jugada (los 3 primeros) se prueba en todo el histórico contra los 11 sorteos desde el inicio de cada día.
+        private static RepeticionRitmo CalcularRitmo(Dictionary<string, List<(string Hora, int AnimalId)>> porDia,
+                                                     List<(string Fecha, string Hora, int AnimalId)> sorteos,
+                                                     Dictionary<int, LottoActivoAnimal> animalPorId,
+                                                     DateTime fecha, int dias, int ventana)
+        {
+            const int N = 11;
+            static string F(DateTime d) => d.ToString("yyyy-MM-dd");
+            string fechaStr = F(fecha);
+            var vacio = new List<(string Hora, int AnimalId)>();
+
+            List<(int Id, int Veces, int Oportunidades, int Mes)> Elegir(DateTime dia)
+            {
+                string diaStr = F(dia);
+                var veces = new Dictionary<int, int>();
+                var oportunidades = new Dictionary<int, int>();
+                for (int k = ventana; k >= 1; k--)
+                {
+                    var d = dia.AddDays(-k);
+                    string siguiente = F(d.AddDays(dias));
+                    // Solo se cuentan repeticiones que ya se conocían antes del día evaluado
+                    if (siguiente.CompareTo(diaStr) >= 0) continue;
+                    if (!porDia.TryGetValue(F(d), out var filas) || !porDia.TryGetValue(siguiente, out var filasSig)) continue;
+                    var setSig = filasSig.Select(x => x.AnimalId).ToHashSet();
+                    foreach (var a in filas.Select(x => x.AnimalId).Distinct())
+                    {
+                        oportunidades[a] = oportunidades.GetValueOrDefault(a) + 1;
+                        if (setSig.Contains(a)) veces[a] = veces.GetValueOrDefault(a) + 1;
+                    }
+                }
+
+                string mesInicio = dia.ToString("yyyy-MM-01");
+                var mes = porDia.Where(p => p.Key.CompareTo(mesInicio) >= 0 && p.Key.CompareTo(diaStr) < 0)
+                                .SelectMany(p => p.Value).GroupBy(x => x.AnimalId).ToDictionary(g => g.Key, g => g.Count());
+
+                return (porDia.GetValueOrDefault(F(dia.AddDays(-dias))) ?? vacio).Select(x => x.AnimalId).Distinct()
+                       .Select(a => (Id: a, Veces: veces.GetValueOrDefault(a), Oportunidades: oportunidades.GetValueOrDefault(a), Mes: mes.GetValueOrDefault(a)))
+                       .OrderByDescending(x => x.Veces)
+                       .ThenByDescending(x => x.Oportunidades == 0 ? 0 : (double)x.Veces / x.Oportunidades)
+                       .ThenByDescending(x => x.Mes)
+                       .ThenBy(x => x.Id)
+                       .ToList();
+            }
+
+            // Probabilidad al azar de que salgan los 3 (y al menos 2) de 3 animalitos en N sorteos
+            double total = animalPorId.Count;
+            double q1 = Math.Pow((total - 1) / total, N), q2 = Math.Pow((total - 2) / total, N), q3 = Math.Pow((total - 3) / total, N);
+            double azarTres = 1 - 3 * q1 + 3 * q2 - q3;
+
+            var ritmo = new RepeticionRitmo
+            {
+                Dias = dias,
+                Ventana = ventana,
+                Sorteos = N,
+                FechaOrigen = F(fecha.AddDays(-dias)),
+                DiasGrilla = Enumerable.Range(0, ventana + 1).Select(k => F(fecha.AddDays(k - ventana))).ToList(),
+                AzarTres = azarTres,
+                AzarDos = azarTres + 3 * (q1 - 2 * q2 + q3)
+            };
+
+            var filasHoy = porDia.GetValueOrDefault(fechaStr) ?? vacio;
+            var filasOrigen = porDia.GetValueOrDefault(ritmo.FechaOrigen) ?? vacio;
+            ritmo.Filas = Elegir(fecha).Select(x =>
+            {
+                var animal = animalPorId.GetValueOrDefault(x.Id);
+                var salidaHoy = filasHoy.Where(f => f.AnimalId == x.Id).Select(f => f.Hora).ToList();
+                return new RepeticionRitmoFila
+                {
+                    Animal = new RepeticionCandidato
+                    {
+                        AnimalId = x.Id,
+                        Nombre = animal?.nombre,
+                        ImageB64 = animal?.image,
+                        HorasOrigen = string.Join(", ", filasOrigen.Where(f => f.AnimalId == x.Id).Select(f => f.Hora)),
+                        YaSalio = salidaHoy.Any(),
+                        HoraHoy = string.Join(", ", salidaHoy)
+                    },
+                    Apariciones = ritmo.DiasGrilla.Select(d =>
+                    {
+                        var horas = (porDia.GetValueOrDefault(d) ?? vacio).Where(f => f.AnimalId == x.Id).Select(f => f.Hora).ToList();
+                        return horas.Any() ? string.Join(", ", horas) : null;
+                    }).ToList(),
+                    Veces = x.Veces,
+                    Oportunidades = x.Oportunidades,
+                    Mes = x.Mes
+                };
+            }).ToList();
+
+            // Prueba histórica: días anteriores a la fecha consultada que tienen la ventana completa de datos
+            var inicioDia = new Dictionary<string, int>();
+            for (int i = sorteos.Count - 1; i >= 0; i--) inicioDia[sorteos[i].Fecha] = i;
+            string primero = sorteos.Count > 0 ? sorteos[0].Fecha : fechaStr;
+            int pruebas = 0, tres = 0, dos = 0;
+            foreach (var (diaStr, i) in inicioDia)
+            {
+                if (diaStr.CompareTo(fechaStr) >= 0 || i + N > sorteos.Count) continue;
+                if (!DateTime.TryParse(diaStr, out var dia) || F(dia.AddDays(-ventana - dias)).CompareTo(primero) < 0) continue;
+                var jugada = Elegir(dia).Take(3).Select(x => x.Id).ToList();
+                if (jugada.Count < 3) continue;
+                var siguientes = sorteos.GetRange(i, N).Select(s => s.AnimalId).ToHashSet();
+                int aciertos = jugada.Count(siguientes.Contains);
+                pruebas++;
+                if (aciertos == 3) tres++;
+                if (aciertos >= 2) dos++;
+            }
+            ritmo.Pruebas = pruebas;
+            ritmo.TasaTres = pruebas == 0 ? 0 : (double)tres / pruebas;
+            ritmo.TasaDos = pruebas == 0 ? 0 : (double)dos / pruebas;
+            return ritmo;
         }
 
         // Todas las veces que salió el patrón antes de la fecha consultada, de la más reciente a la más antigua
