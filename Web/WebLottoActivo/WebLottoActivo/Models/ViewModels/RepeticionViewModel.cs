@@ -39,7 +39,7 @@ namespace WebLottoActivo.Models.ViewModels
         // Días que se muestran en la grilla de apariciones (ventana + fecha consultada)
         public List<string> DiasGrilla { get; set; } = new List<string>();
         public List<RepeticionRitmoFila> Filas { get; set; } = new List<RepeticionRitmoFila>();
-        public List<RepeticionRitmoFila> Jugada => Filas.Take(3).ToList();
+        public List<RepeticionRitmoFila> Jugada => Filas.Where(f => f.Candidato).Take(3).ToList();
 
         // Prueba histórica de la jugada (los 3 primeros) en los 11 sorteos desde el inicio de cada día
         public int Sorteos { get; set; }
@@ -57,11 +57,13 @@ namespace WebLottoActivo.Models.ViewModels
         public RepeticionCandidato Animal { get; set; }
         // Horas en que salió cada día de la grilla (null = no salió)
         public List<string> Apariciones { get; set; } = new List<string>();
+        // Salió en el día origen (los demás animalitos se muestran solo como referencia)
+        public bool Candidato { get; set; }
         // Veces que volvió a salir "Dias" días después / veces que pudo hacerlo
         public int Veces { get; set; }
         public int Oportunidades { get; set; }
         public double Porcentaje => Oportunidades == 0 ? 0 : (double)Veces / Oportunidades;
-        // Veces que salió en el mes de la fecha consultada (antes de ese día)
+        // Veces que salió en el mes de la fecha consultada, incluidos los sorteos de ese día
         public int Mes { get; set; }
     }
 

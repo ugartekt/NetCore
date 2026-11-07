@@ -1159,7 +1159,9 @@ namespace WebLottoActivo.Service
             string fechaStr = F(fecha);
             var vacio = new List<(string Hora, int AnimalId)>();
 
-            List<(int Id, int Veces, int Oportunidades, int Mes)> Elegir(DateTime dia)
+            // Candidatos ordenados para la jugada. Con "todos" se agregan los demás animalitos (por frecuencia del mes)
+            // y el mes cuenta también los sorteos del propio día; la prueba histórica usa solo lo conocido antes del día.
+            List<(int Id, bool Candidato, int Veces, int Oportunidades, int Mes)> Elegir(DateTime dia, bool todos = false)
             {
                 string diaStr = F(dia);
                 var veces = new Dictionary<int, int>();
@@ -1180,16 +1182,22 @@ namespace WebLottoActivo.Service
                 }
 
                 string mesInicio = dia.ToString("yyyy-MM-01");
-                var mes = porDia.Where(p => p.Key.CompareTo(mesInicio) >= 0 && p.Key.CompareTo(diaStr) < 0)
+                var mes = porDia.Where(p => p.Key.CompareTo(mesInicio) >= 0 && (todos ? p.Key.CompareTo(diaStr) <= 0 : p.Key.CompareTo(diaStr) < 0))
                                 .SelectMany(p => p.Value).GroupBy(x => x.AnimalId).ToDictionary(g => g.Key, g => g.Count());
 
-                return (porDia.GetValueOrDefault(F(dia.AddDays(-dias))) ?? vacio).Select(x => x.AnimalId).Distinct()
-                       .Select(a => (Id: a, Veces: veces.GetValueOrDefault(a), Oportunidades: oportunidades.GetValueOrDefault(a), Mes: mes.GetValueOrDefault(a)))
-                       .OrderByDescending(x => x.Veces)
-                       .ThenByDescending(x => x.Oportunidades == 0 ? 0 : (double)x.Veces / x.Oportunidades)
-                       .ThenByDescending(x => x.Mes)
-                       .ThenBy(x => x.Id)
-                       .ToList();
+                var origen = (porDia.GetValueOrDefault(F(dia.AddDays(-dias))) ?? vacio).Select(x => x.AnimalId).ToHashSet();
+                var fila = (int a) => (Id: a, Candidato: origen.Contains(a), Veces: veces.GetValueOrDefault(a),
+                                       Oportunidades: oportunidades.GetValueOrDefault(a), Mes: mes.GetValueOrDefault(a));
+                var candidatos = origen.Select(fila)
+                                       .OrderByDescending(x => x.Veces)
+                                       .ThenByDescending(x => x.Oportunidades == 0 ? 0 : (double)x.Veces / x.Oportunidades)
+                                       .ThenByDescending(x => x.Mes)
+                                       .ThenBy(x => x.Id)
+                                       .ToList();
+                if (!todos) return candidatos;
+                return candidatos.Concat(animalPorId.Keys.Where(a => !origen.Contains(a)).Select(fila)
+                                                    .OrderByDescending(x => x.Mes).ThenByDescending(x => x.Veces).ThenBy(x => x.Id))
+                                 .ToList();
             }
 
             // Probabilidad al azar de que salgan los 3 (y al menos 2) de 3 animalitos en N sorteos
@@ -1210,7 +1218,7 @@ namespace WebLottoActivo.Service
 
             var filasHoy = porDia.GetValueOrDefault(fechaStr) ?? vacio;
             var filasOrigen = porDia.GetValueOrDefault(ritmo.FechaOrigen) ?? vacio;
-            ritmo.Filas = Elegir(fecha).Select(x =>
+            ritmo.Filas = Elegir(fecha, todos: true).Select(x =>
             {
                 var animal = animalPorId.GetValueOrDefault(x.Id);
                 var salidaHoy = filasHoy.Where(f => f.AnimalId == x.Id).Select(f => f.Hora).ToList();
@@ -1230,6 +1238,7 @@ namespace WebLottoActivo.Service
                         var horas = (porDia.GetValueOrDefault(d) ?? vacio).Where(f => f.AnimalId == x.Id).Select(f => f.Hora).ToList();
                         return horas.Any() ? string.Join(", ", horas) : null;
                     }).ToList(),
+                    Candidato = x.Candidato,
                     Veces = x.Veces,
                     Oportunidades = x.Oportunidades,
                     Mes = x.Mes
