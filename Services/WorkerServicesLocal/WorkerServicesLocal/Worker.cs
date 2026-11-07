@@ -142,7 +142,7 @@ namespace WorkerServicesLocal
                 HtmlWeb hWeb = new HtmlWeb();
                 HtmlDocument hDoc = new HtmlDocument();
 
-                hDoc = hWeb.Load($"https://lotoven.com/animalitos/");
+                hDoc = hWeb.Load($"https://lotoven.com/animalitos");
 
                 HtmlDocument doc = new HtmlDocument();
                 HtmlDocument lottoActivo = new HtmlDocument();
