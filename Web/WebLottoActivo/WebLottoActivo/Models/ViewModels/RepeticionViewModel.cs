@@ -27,6 +27,57 @@ namespace WebLottoActivo.Models.ViewModels
         public RepeticionPronostico Pronostico { get; set; } = new RepeticionPronostico();
 
         public RepeticionRitmo Ritmo { get; set; } = new RepeticionRitmo();
+
+        public RepeticionD2 D2 { get; set; } = new RepeticionD2();
+    }
+
+    // Jugada D-2 filtrada: animalitos que salieron una sola vez hace 2 días y no salieron ayer.
+    // Primero los que tampoco salieron hace 3 ni 4 días; luego por hora en el día origen.
+    // Es la única regla que en el histórico superó al azar todos los meses.
+    public class RepeticionD2
+    {
+        public string FechaOrigen { get; set; }
+        public string FechaAyer { get; set; }
+        // Ayer todavía no tiene los 12 sorteos: la lista puede cambiar
+        public bool AyerIncompleto { get; set; }
+        public int Sorteos { get; set; }
+        // HorasOrigen = hora en D-2; YaSalio / HoraHoy = si ya salió en los primeros "Sorteos" sorteos del día
+        public List<RepeticionCandidato> Candidatos { get; set; } = new List<RepeticionCandidato>();
+        // Candidatos que también salieron hace 3 o 4 días (van al final de la lista)
+        public HashSet<int> SalieronD3D4 { get; set; } = new HashSet<int>();
+        public List<RepeticionCandidato> Pareja => Candidatos.Take(2).ToList();
+        public List<RepeticionCandidato> Trio => Candidatos.Take(3).ToList();
+
+        // Prueba histórica en los días anteriores a la fecha consultada
+        public int Pruebas { get; set; }
+        public double ParejaDos { get; set; }
+        public double ParejaUno { get; set; }
+        public double TrioTres { get; set; }
+        public double TrioDos { get; set; }
+        // Lo mismo eligiendo al azar (calculado con los días reales)
+        public double AzarParejaDos { get; set; }
+        public double AzarParejaUno { get; set; }
+        public double AzarTrioTres { get; set; }
+        public double AzarTrioDos { get; set; }
+        // Últimos 30 días: pareja completa
+        public int Pruebas30 { get; set; }
+        public int ParejaDos30 { get; set; }
+        // Días seguidos sin acertar la pareja completa (hasta el día anterior a la fecha consultada) y la peor racha
+        public int RachaActual { get; set; }
+        public int RachaMaxima { get; set; }
+
+        public List<RepeticionD2Dia> Ultimos { get; set; } = new List<RepeticionD2Dia>();
+    }
+
+    public class RepeticionD2Dia
+    {
+        public string Fecha { get; set; }
+        // YaSalio / HoraHoy = si salió en los primeros sorteos de ese día
+        public List<RepeticionCandidato> Pareja { get; set; } = new List<RepeticionCandidato>();
+        // Otros candidatos de la lista que sí salieron
+        public List<RepeticionCandidato> OtrosSalieron { get; set; } = new List<RepeticionCandidato>();
+        public int Candidatos { get; set; }
+        public int Aciertos => Pareja.Count(p => p.YaSalio);
     }
 
     // Ritmo por animalito: cuántas veces, en los últimos "Ventana" días, volvió a salir "Dias" días después de salir

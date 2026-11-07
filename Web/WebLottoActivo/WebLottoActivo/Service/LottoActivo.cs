@@ -1031,7 +1031,8 @@ namespace WebLottoActivo.Service
                     HorasSorteo = all.Select(r => r.hora).Distinct().OrderBy(ParseTimeSafe).ToList(),
                     Patrones = patrones,
                     Pronostico = CalcularPronostico(ordenados.Where(r => r.fecha.CompareTo(fechaStr) <= 0).ToList(), animalPorId),
-                    Ritmo = CalcularRitmo(porDia, ordenados, animalPorId, fecha, ritmo, ventanaRitmo)
+                    Ritmo = CalcularRitmo(porDia, ordenados, animalPorId, fecha, ritmo, ventanaRitmo),
+                    D2 = CalcularD2(porDia, animalPorId, fecha)
                 };
             }
             catch
@@ -1144,6 +1145,132 @@ namespace WebLottoActivo.Service
                                    .Select(a => Candidato(a, ultima[a] == int.MaxValue ? "nunca" : $"{ultima[a]} sorteos sin salir")).ToList();
             pronostico.Desde = $"{sorteos[fin - 1].Fecha} {sorteos[fin - 1].Hora}";
             return pronostico;
+        }
+
+        // Jugada D-2 filtrada: animalitos que salieron UNA vez hace 2 días y NO salieron ayer; primero los que tampoco
+        // salieron hace 3 ni 4 días, luego por hora en el día origen. La pareja son los 2 primeros y el trío los 3 primeros.
+        // Análisis 2025-12 a 2026-11: cada candidato sale ~33% (base 27.6%); pareja completa 12.5% vs 7.1% al azar,
+        // todos los meses por encima. Se prueba con los 11 primeros sorteos de cada día (8AM a 6PM).
+        private static RepeticionD2 CalcularD2(Dictionary<string, List<(string Hora, int AnimalId)>> porDia,
+                                               Dictionary<int, LottoActivoAnimal> animalPorId, DateTime fecha)
+        {
+            const int N = 11, SorteosDia = 12;
+            static string F(DateTime d) => d.ToString("yyyy-MM-dd");
+            var vacio = new List<(string Hora, int AnimalId)>();
+            var cache = new Dictionary<string, List<(string Hora, int AnimalId)>>();
+            List<(string Hora, int AnimalId)> Dia(DateTime d)
+            {
+                string k = F(d);
+                if (!cache.TryGetValue(k, out var filas))
+                    cache[k] = filas = (porDia.GetValueOrDefault(k) ?? vacio).OrderBy(x => ParseTimeSafe(x.Hora)).ToList();
+                return filas;
+            }
+            HashSet<int> Primeros(DateTime d) => Dia(d).Take(N).Select(x => x.AnimalId).ToHashSet();
+
+            List<(int Id, string Hora)> Elegir(DateTime dia)
+            {
+                var origen = Dia(dia.AddDays(-2));
+                var ayer = Dia(dia.AddDays(-1)).Select(x => x.AnimalId).ToHashSet();
+                var d34 = Dia(dia.AddDays(-3)).Concat(Dia(dia.AddDays(-4))).Select(x => x.AnimalId).ToHashSet();
+                var veces = origen.GroupBy(x => x.AnimalId).ToDictionary(g => g.Key, g => g.Count());
+                // OrderBy es estable: dentro de cada grupo se mantiene el orden por hora
+                return origen.Where(x => veces[x.AnimalId] == 1 && !ayer.Contains(x.AnimalId))
+                             .OrderBy(x => d34.Contains(x.AnimalId))
+                             .Select(x => (x.AnimalId, x.Hora)).ToList();
+            }
+
+            RepeticionCandidato Candidato(int id, string horaOrigen, DateTime dia)
+            {
+                var animal = animalPorId.GetValueOrDefault(id);
+                var salida = Dia(dia).Take(N).Where(x => x.AnimalId == id).Select(x => x.Hora).ToList();
+                return new RepeticionCandidato
+                {
+                    AnimalId = id,
+                    Nombre = animal?.nombre,
+                    ImageB64 = animal?.image,
+                    HorasOrigen = horaOrigen,
+                    YaSalio = salida.Any(),
+                    HoraHoy = string.Join(", ", salida)
+                };
+            }
+
+            var d2 = new RepeticionD2
+            {
+                FechaOrigen = F(fecha.AddDays(-2)),
+                FechaAyer = F(fecha.AddDays(-1)),
+                AyerIncompleto = Dia(fecha.AddDays(-1)).Count < SorteosDia,
+                Sorteos = N
+            };
+            var actual = Elegir(fecha);
+            d2.Candidatos = actual.Select(x => Candidato(x.Id, x.Hora, fecha)).ToList();
+            var d34Hoy = Dia(fecha.AddDays(-3)).Concat(Dia(fecha.AddDays(-4))).Select(x => x.AnimalId).ToHashSet();
+            d2.SalieronD3D4 = actual.Select(x => x.Id).Where(d34Hoy.Contains).ToHashSet();
+
+            // Prueba histórica: días anteriores con los 4 días previos completos y al menos N sorteos
+            double T = animalPorId.Count;
+            static double C2(double n) => n * (n - 1) / 2;
+            static double C3(double n) => n * (n - 1) * (n - 2) / 6;
+            string fechaStr = F(fecha), desde30 = F(fecha.AddDays(-30));
+            int pruebasPar = 0, parDos = 0, parUno = 0, pruebasTrio = 0, trioTres = 0, trioDos = 0, racha = 0;
+            double azParDos = 0, azParUno = 0, azTrioTres = 0, azTrioDos = 0;
+            foreach (var diaStr in porDia.Keys.Where(k => k.CompareTo(fechaStr) < 0).OrderBy(k => k))
+            {
+                if (!DateTime.TryParse(diaStr, out var dia) || Dia(dia).Count < N) continue;
+                if (Enumerable.Range(1, 4).Any(k => Dia(dia.AddDays(-k)).Count < SorteosDia)) continue;
+                var lista = Elegir(dia).Select(x => x.Id).ToList();
+                var salieron = Primeros(dia);
+                double n = salieron.Count;
+                if (lista.Count >= 2)
+                {
+                    int a = lista.Take(2).Count(salieron.Contains);
+                    pruebasPar++;
+                    if (a == 2) parDos++;
+                    if (a >= 1) parUno++;
+                    azParDos += C2(n) / C2(T);
+                    azParUno += 1 - C2(T - n) / C2(T);
+                    racha = a == 2 ? 0 : racha + 1;
+                    d2.RachaMaxima = Math.Max(d2.RachaMaxima, racha);
+                    if (diaStr.CompareTo(desde30) >= 0) { d2.Pruebas30++; if (a == 2) d2.ParejaDos30++; }
+                }
+                if (lista.Count >= 3)
+                {
+                    int a = lista.Take(3).Count(salieron.Contains);
+                    pruebasTrio++;
+                    if (a == 3) trioTres++;
+                    if (a >= 2) trioDos++;
+                    azTrioTres += C3(n) / C3(T);
+                    azTrioDos += (C3(n) + C2(n) * (T - n)) / C3(T);
+                }
+            }
+            d2.Pruebas = pruebasPar;
+            d2.RachaActual = racha;
+            if (pruebasPar > 0)
+            {
+                d2.ParejaDos = (double)parDos / pruebasPar; d2.ParejaUno = (double)parUno / pruebasPar;
+                d2.AzarParejaDos = azParDos / pruebasPar; d2.AzarParejaUno = azParUno / pruebasPar;
+            }
+            if (pruebasTrio > 0)
+            {
+                d2.TrioTres = (double)trioTres / pruebasTrio; d2.TrioDos = (double)trioDos / pruebasTrio;
+                d2.AzarTrioTres = azTrioTres / pruebasTrio; d2.AzarTrioDos = azTrioDos / pruebasTrio;
+            }
+
+            // Últimos 7 días (incluida la fecha consultada si ya tiene sorteos)
+            for (int k = 6; k >= 0; k--)
+            {
+                var dia = fecha.AddDays(-k);
+                if (!Dia(dia).Any() || !Dia(dia.AddDays(-2)).Any()) continue;
+                var lista = Elegir(dia);
+                var salieron = Primeros(dia);
+                d2.Ultimos.Add(new RepeticionD2Dia
+                {
+                    Fecha = F(dia),
+                    Candidatos = lista.Count,
+                    Pareja = lista.Take(2).Select(x => Candidato(x.Id, x.Hora, dia)).ToList(),
+                    OtrosSalieron = lista.Skip(2).Where(x => salieron.Contains(x.Id)).Select(x => Candidato(x.Id, x.Hora, dia)).ToList()
+                });
+            }
+            return d2;
         }
 
         // Ritmo por animalito: en los últimos "ventana" días, cuántas veces volvió a salir "dias" días después de salir.

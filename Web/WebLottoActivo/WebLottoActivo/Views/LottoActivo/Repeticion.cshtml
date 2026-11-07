@@ -80,6 +80,115 @@
         </div>
     </div>
 
+    <!-- Jugada D-2 filtrada -->
+    @{ var d2 = Model.D2; }
+    <div class="card mb-4 border-success" id="d2">
+        <div class="card-header fw-bold bg-success-subtle">
+            <i class="bi bi-star-fill text-success"></i> Jugada recomendada · D-2 filtrada
+            <small class="text-muted fw-normal">(salieron el @d2.FechaOrigen y no el @d2.FechaAyer)</small>
+        </div>
+        <div class="card-body">
+            @if (d2.AyerIncompleto)
+            {
+                <div class="alert alert-warning py-2 small">El @d2.FechaAyer todavía no tiene los 12 sorteos: la lista puede cambiar cuando terminen.</div>
+            }
+            @if (!d2.Candidatos.Any())
+            {
+                <span class="text-muted">No hay candidatos para el @Model.Fecha.</span>
+            }
+            else
+            {
+                var pareja = d2.Pareja.Select(c => c.AnimalId).ToHashSet();
+                var trio = d2.Trio.Select(c => c.AnimalId).ToHashSet();
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @foreach (var c in d2.Candidatos)
+                    {
+                        var borde = pareja.Contains(c.AnimalId) ? "border-success border-2" : trio.Contains(c.AnimalId) ? "border-primary" : "";
+                        <div class="text-center candidato border rounded p-1 @borde">
+                            <img src="data:image/png;base64,@c.ImageB64" class="rounded @(c.YaSalio ? "opacity-50" : "")" title="@c.Nombre" />
+                            <small class="d-block fw-bold">@c.Nombre</small>
+                            <small class="d-block text-muted">@c.HorasOrigen</small>
+                            @if (d2.SalieronD3D4.Contains(c.AnimalId))
+                            {
+                                <small class="d-block text-muted" title="También salió hace 3 o 4 días (un poco menos probable)">D-3/D-4</small>
+                            }
+                            @if (c.YaSalio)
+                            {
+                                <span class="badge bg-success">Hoy @c.HoraHoy</span>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-12 col-md-6">
+                        <div class="border rounded p-2 h-100">
+                            <div class="fw-bold text-success">Pareja (2 primeros)</div>
+                            <div class="small">
+                                Salen los 2: <b class="@(d2.ParejaDos > d2.AzarParejaDos ? "text-success" : "text-danger")">@d2.ParejaDos.ToString("P1")</b>
+                                (azar @d2.AzarParejaDos.ToString("P1")) · al menos 1: <b>@d2.ParejaUno.ToString("P1")</b> (azar @d2.AzarParejaUno.ToString("P1"))
+                            </div>
+                            <div class="small text-muted">
+                                Últimos 30 días: @d2.ParejaDos30 de @d2.Pruebas30 ·
+                                lleva <b>@d2.RachaActual</b> día@(d2.RachaActual == 1 ? "" : "s") sin salir completa (peor racha: @d2.RachaMaxima)
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <div class="border rounded p-2 h-100">
+                            <div class="fw-bold text-primary">Trío (3 primeros)</div>
+                            <div class="small">
+                                Salen los 3: <b class="@(d2.TrioTres > d2.AzarTrioTres ? "text-success" : "text-danger")">@d2.TrioTres.ToString("P1")</b>
+                                (azar @d2.AzarTrioTres.ToString("P1")) · 2 o más: <b>@d2.TrioDos.ToString("P1")</b> (azar @d2.AzarTrioDos.ToString("P1"))
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (d2.Ultimos.Any())
+            {
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle mb-0 ritmo">
+                        <thead class="table-info">
+                            <tr><th>Día</th><th>Pareja</th><th class="text-center">Aciertos</th><th>Otros de la lista que salieron</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var u in d2.Ultimos)
+                            {
+                                <tr class="@(u.Aciertos == 2 ? "table-success" : "")">
+                                    <td class="text-nowrap">@u.Fecha.Substring(5)</td>
+                                    <td>
+                                        @foreach (var c in u.Pareja)
+                                        {
+                                            <span class="me-2 text-nowrap @(c.YaSalio ? "" : "opacity-50")" title="@(c.YaSalio ? "Salió " + c.HoraHoy : "No salió")">
+                                                <img src="data:image/png;base64,@c.ImageB64" class="rounded" /> <small class="fw-bold">@c.Nombre</small>
+                                                @if (c.YaSalio) { <i class="bi bi-check-circle-fill text-success"></i> }
+                                            </span>
+                                        }
+                                    </td>
+                                    <td class="text-center fw-bold">@u.Aciertos/2</td>
+                                    <td>
+                                        @foreach (var c in u.OtrosSalieron)
+                                        {
+                                            <small class="me-2 text-nowrap" title="Salió @c.HoraHoy">@c.Nombre</small>
+                                        }
+                                        <small class="text-muted">(de @u.Candidatos en la lista)</small>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <p class="small text-muted mt-2 mb-0">
+                Lista = animalitos que salieron <b>una sola vez</b> el @d2.FechaOrigen y <b>no</b> salieron el @d2.FechaAyer; primero los que tampoco salieron
+                hace 3 ni 4 días, luego por hora. Verde = pareja, azul = trío. Prueba en @d2.Pruebas días con los @d2.Sorteos primeros sorteos (8AM a 6PM).
+                "Azar" usa los mismos días, eligiendo animalitos al azar. Ojo: aun superando al azar, lo normal es acertar 1 de 2; la pareja completa sale ~1 de cada 8 días.
+            </p>
+        </div>
+    </div>
+
     <!-- Candidatos -->
     <div class="card mb-4">
         <div class="card-header fw-bold">Candidatos a salir (salieron el @Model.FechaOrigen)</div>
